@@ -23,6 +23,12 @@ npm run dev
 
 Abra `http://localhost:5173`. A documentacao interativa da API fica em `http://localhost:8000/docs`.
 
+## Publicar no GitHub Pages
+
+O workflow `.github/workflows/deploy-pages.yml` publica automaticamente o frontend quando ha alteracoes em `frontend/`. No GitHub, habilite Pages em **Settings → Pages → Build and deployment → GitHub Actions**.
+
+Como o GitHub Pages hospeda apenas arquivos estaticos, a versao publicada usa dados de demonstracao salvos no navegador e nao compartilha dados com o SQLite local. Para usar um banco compartilhado, a API FastAPI precisa ser hospedada separadamente.
+
 ## Alternativa Streamlit
 
 ```powershell

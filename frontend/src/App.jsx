@@ -29,9 +29,100 @@ const categoryColors = {
   Papelaria: "green",
 };
 
+const demoMode = import.meta.env.VITE_DEMO_MODE === "true";
+const demoStorageKey = "norte-produtos-demo-v1";
+const demoCategories = ["Informática", "Móveis", "Periféricos", "Papelaria"];
+const demoProducts = [
+  { id: 1, nome: "Notebook 14", categoria: "Informática", preco: 2243.4, estoque: 3 },
+  { id: 2, nome: "Cadeira ergonômica", categoria: "Móveis", preco: 789.9, estoque: 12 },
+  { id: 3, nome: "Teclado mecânico", categoria: "Periféricos", preco: 359.9, estoque: 24 },
+  { id: 4, nome: "Caderno A4", categoria: "Papelaria", preco: 18.5, estoque: 5 },
+];
 const emptyForm = { nome: "", categoria: "", preco: "", estoque: "" };
 
+function readDemoProducts() {
+  const saved = localStorage.getItem(demoStorageKey);
+  if (saved === null) {
+    localStorage.setItem(demoStorageKey, JSON.stringify(demoProducts));
+    return demoProducts;
+  }
+  const products = JSON.parse(saved);
+  if (!Array.isArray(products)) {
+    throw new Error("Os dados salvos neste navegador estão inválidos.");
+  }
+  return products;
+}
+
+function requestDemo(path, options) {
+  const method = options.method || "GET";
+  const url = new URL(path, window.location.origin);
+  if (url.pathname === "/api/categorias" && method === "GET") {
+    return demoCategories;
+  }
+
+  if (url.pathname === "/api/produtos" && method === "GET") {
+    const query = (url.searchParams.get("q") || "").trim().toLocaleLowerCase("pt-BR");
+    return readDemoProducts().filter((product) =>
+      product.nome.toLocaleLowerCase("pt-BR").includes(query),
+    );
+  }
+
+  let products = readDemoProducts();
+  if (url.pathname === "/api/produtos" && method === "POST") {
+    const product = JSON.parse(options.body);
+    const name = product.nome.trim();
+    if (!name) throw new Error("Informe o nome do produto.");
+    if (!demoCategories.includes(product.categoria)) throw new Error("Categoria inválida.");
+    if (!Number.isFinite(product.preco) || product.preco < 0 ||
+      !Number.isInteger(product.estoque) || product.estoque < 0) {
+      throw new Error("Preço e estoque devem ser valores válidos e não negativos.");
+    }
+    if (products.some((item) => item.nome.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+      throw new Error("Já existe um produto com esse nome.");
+    }
+    const created = {
+      id: Math.max(0, ...products.map((item) => item.id)) + 1,
+      ...product,
+      nome: name,
+    };
+    products = [...products, created];
+    localStorage.setItem(demoStorageKey, JSON.stringify(products));
+    return created;
+  }
+
+  const match = url.pathname.match(/^\/api\/produtos\/(\d+)$/);
+  if (match) {
+    const id = Number(match[1]);
+    const index = products.findIndex((product) => product.id === id);
+    if (index < 0) throw new Error("Produto não encontrado.");
+    if (method === "DELETE") {
+      products = products.filter((product) => product.id !== id);
+      localStorage.setItem(demoStorageKey, JSON.stringify(products));
+      return null;
+    }
+    if (method === "PUT") {
+      const product = JSON.parse(options.body);
+      const name = product.nome.trim();
+      if (!name) throw new Error("Informe o nome do produto.");
+      if (!demoCategories.includes(product.categoria)) throw new Error("Categoria inválida.");
+      if (!Number.isFinite(product.preco) || product.preco < 0 ||
+        !Number.isInteger(product.estoque) || product.estoque < 0) {
+        throw new Error("Preço e estoque devem ser valores válidos e não negativos.");
+      }
+      if (products.some((item) => item.id !== id && item.nome.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
+        throw new Error("Já existe um produto com esse nome.");
+      }
+      products[index] = { ...product, id, nome: name };
+      localStorage.setItem(demoStorageKey, JSON.stringify(products));
+      return products[index];
+    }
+  }
+
+  throw new Error("Operação não suportada no modo de demonstração.");
+}
+
 async function request(path, options = {}) {
+  if (demoMode) return requestDemo(path, options);
   const response = await fetch(path, {
     ...options,
     headers: {
@@ -201,7 +292,7 @@ function App() {
         <header className="topbar">
           <div className="breadcrumb">Painel <span>/</span> <strong>Produtos</strong></div>
           <div className="topbar-right">
-            <span className="status-dot" /> Sistema operacional
+            <span className="status-dot" />{demoMode ? " Demonstração · dados neste navegador" : " Sistema operacional"}
             <div className="top-avatar">NS</div>
           </div>
         </header>
