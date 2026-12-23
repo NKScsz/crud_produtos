@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+crud/produtos.db
+.streamlit/secrets.toml
