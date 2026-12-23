@@ -8,11 +8,13 @@ import {
   CircleAlert,
   LayoutDashboard,
   LoaderCircle,
+  Moon,
   Package,
   Pencil,
   Plus,
   Search,
   Sparkles,
+  Sun,
   Trash2,
   X,
 } from "lucide-react";
@@ -38,7 +40,20 @@ const demoProducts = [
   { id: 3, nome: "Teclado mecânico", categoria: "Periféricos", preco: 359.9, estoque: 24 },
   { id: 4, nome: "Caderno A4", categoria: "Papelaria", preco: 18.5, estoque: 5 },
 ];
+const profileStorageKey = "norte-profile-v1";
+const themeStorageKey = "norte-theme-v1";
+const defaultProfile = { name: "Administrador", role: "Gerente da loja" };
 const emptyForm = { nome: "", categoria: "", preco: "", estoque: "" };
+
+function getInitials(name) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join("")
+    .toLocaleUpperCase("pt-BR");
+}
 
 function readDemoProducts() {
   const saved = localStorage.getItem(demoStorageKey);
@@ -138,6 +153,19 @@ async function request(path, options = {}) {
 }
 
 function App() {
+  const [theme, setTheme] = useState(() =>
+    localStorage.getItem(themeStorageKey) === "dark" ? "dark" : "light",
+  );
+  const [profile, setProfile] = useState(() => {
+    const saved = localStorage.getItem(profileStorageKey);
+    return saved ? { ...defaultProfile, ...JSON.parse(saved) } : defaultProfile;
+  });
+  const [profileForm, setProfileForm] = useState(profile);
+  const [profileError, setProfileError] = useState("");
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [activeNav, setActiveNav] = useState(() =>
+    window.location.hash === "#produtos" ? "products" : "overview",
+  );
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
@@ -149,6 +177,18 @@ function App() {
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(themeStorageKey, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const updateActiveNav = () =>
+      setActiveNav(window.location.hash === "#produtos" ? "products" : "overview");
+    window.addEventListener("hashchange", updateActiveNav);
+    return () => window.removeEventListener("hashchange", updateActiveNav);
+  }, []);
 
   const loadProducts = useCallback(async () => {
     try {
@@ -259,6 +299,32 @@ function App() {
     }
   }
 
+  function openProfile() {
+    setProfileForm(profile);
+    setProfileError("");
+    setProfileOpen(true);
+  }
+
+  function saveProfile(event) {
+    event.preventDefault();
+    const updated = {
+      name: profileForm.name.trim(),
+      role: profileForm.role.trim(),
+    };
+    if (!updated.name || !updated.role) {
+      setProfileError("Informe um nome e um cargo válidos.");
+      return;
+    }
+    try {
+      localStorage.setItem(profileStorageKey, JSON.stringify(updated));
+      setProfile(updated);
+      setProfileOpen(false);
+      setNotice("Perfil atualizado.");
+    } catch (err) {
+      setProfileError(`Não foi possível salvar o perfil: ${err.message}`);
+    }
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -268,10 +334,10 @@ function App() {
         </a>
         <div className="side-label">MENU PRINCIPAL</div>
         <nav className="side-nav">
-          <a className="nav-item active" href="#produtos">
+          <a className={`nav-item ${activeNav === "overview" ? "active" : ""}`} href="#visao-geral" onClick={() => setActiveNav("overview")}>
             <LayoutDashboard size={18} /> <span>Visão geral</span>
           </a>
-          <a className="nav-item" href="#produtos">
+          <a className={`nav-item ${activeNav === "products" ? "active" : ""}`} href="#produtos" onClick={() => setActiveNav("products")}>
             <Package size={18} /> <span>Produtos</span>
             <span className="nav-count">{products.length}</span>
           </a>
@@ -281,19 +347,22 @@ function App() {
           <p>Seu estoque,<br />sempre em ordem.</p>
           <span>Gerencie seus produtos em um só lugar.</span>
         </div>
-        <div className="profile">
-          <div className="avatar">NS</div>
-          <div className="profile-info"><strong>Administrador</strong><span>Gerente da loja</span></div>
+        <button className="profile" type="button" onClick={openProfile} aria-label="Configurar perfil" title="Configurar perfil">
+          <div className="avatar">{getInitials(profile.name)}</div>
+          <div className="profile-info"><strong>{profile.name}</strong><span>{profile.role}</span></div>
           <ChevronDown size={16} className="profile-chevron" />
-        </div>
+        </button>
       </aside>
 
-      <main className="main-content" id="produtos">
+      <main className="main-content">
         <header className="topbar">
           <div className="breadcrumb">Painel <span>/</span> <strong>Produtos</strong></div>
           <div className="topbar-right">
             <span className="status-dot" />{demoMode ? " Demonstração · dados neste navegador" : " Sistema operacional"}
-            <div className="top-avatar">NS</div>
+            <button className="theme-toggle" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Ativar tema claro" : "Ativar tema escuro"} title={theme === "dark" ? "Tema claro" : "Tema escuro"}>
+              {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button className="top-avatar" type="button" onClick={openProfile} aria-label="Configurar perfil">{getInitials(profile.name)}</button>
           </div>
         </header>
 
@@ -309,7 +378,7 @@ function App() {
             </button>
           </div>
 
-          <section className="stats-grid" aria-label="Resumo do estoque">
+          <section className="stats-grid" id="visao-geral" aria-label="Resumo do estoque">
             <article className="stat-card">
               <div className="stat-top"><span>Total de produtos</span><span className="stat-icon icon-blue"><Package size={18} /></span></div>
               <div className="stat-value">{products.length}</div>
@@ -332,7 +401,7 @@ function App() {
             </article>
           </section>
 
-          <section className="table-card">
+          <section className="table-card" id="produtos">
             <div className="table-heading">
               <div><h2>Todos os produtos</h2><p>Consulte, edite e organize os itens cadastrados.</p></div>
               <button className="outline-button" onClick={loadProducts} title="Atualizar lista"><LoaderCircle size={16} className={loading ? "spin" : ""} /> Atualizar</button>
@@ -399,6 +468,18 @@ function App() {
               <label className="form-field">Estoque (un.)<input required type="number" min="0" step="1" value={form.estoque} onChange={(event) => setForm({ ...form, estoque: event.target.value })} placeholder="0" /></label>
             </div>
             <div className="modal-actions"><button type="button" className="outline-button" onClick={() => setModal(null)}>Cancelar</button><button className="primary-button" disabled={saving}>{saving ? <LoaderCircle size={17} className="spin" /> : <Check size={17} />}{modal.mode === "edit" ? "Salvar alterações" : "Cadastrar produto"}</button></div>
+          </form>
+        </section>
+      </div>}
+
+      {profileOpen && <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileOpen(false); }}>
+        <section className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title">
+          <div className="modal-heading"><div><div className="modal-icon"><Pencil size={19} /></div><div><h2 id="profile-title">Configurar perfil</h2><p>Personalize como seu perfil aparece no painel.</p></div></div><button type="button" onClick={() => setProfileOpen(false)} aria-label="Fechar"><X size={19} /></button></div>
+          <form onSubmit={saveProfile}>
+            <label className="form-field">Nome<input autoFocus required maxLength="60" value={profileForm.name} onChange={(event) => setProfileForm({ ...profileForm, name: event.target.value })} placeholder="Seu nome" /></label>
+            <label className="form-field">Cargo<input required maxLength="60" value={profileForm.role} onChange={(event) => setProfileForm({ ...profileForm, role: event.target.value })} placeholder="Ex.: Gerente da loja" /></label>
+            {profileError && <p className="form-error" role="alert">{profileError}</p>}
+            <div className="modal-actions"><button type="button" className="outline-button" onClick={() => setProfileOpen(false)}>Cancelar</button><button className="primary-button"><Check size={17} /> Salvar perfil</button></div>
           </form>
         </section>
       </div>}

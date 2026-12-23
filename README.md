@@ -29,6 +29,8 @@ O workflow `.github/workflows/deploy-pages.yml` publica automaticamente o fronte
 
 Como o GitHub Pages hospeda apenas arquivos estaticos, a versao publicada usa dados de demonstracao salvos no navegador e nao compartilha dados com o SQLite local. Para usar um banco compartilhado, a API FastAPI precisa ser hospedada separadamente.
 
+O perfil e o tema claro/escuro tambem ficam salvos localmente no navegador.
+
 ## Alternativa Streamlit
 
 ```powershell
