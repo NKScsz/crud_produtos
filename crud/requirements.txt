@@ -1,3 +1,4 @@
 streamlit
-fastapi
+fastapi>=0.115,<1
 uvicorn[standard]
+python-dotenv>=1,<2

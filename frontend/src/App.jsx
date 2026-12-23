@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   Boxes,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   LayoutDashboard,
   LoaderCircle,
@@ -68,6 +70,18 @@ function readDemoProducts() {
   return products;
 }
 
+function resumoDemo(products) {
+  return products.reduce(
+    (summary, product) => ({
+      produtos: summary.produtos + 1,
+      unidades: summary.unidades + product.estoque,
+      valor_estoque: summary.valor_estoque + product.preco * product.estoque,
+      estoque_baixo: summary.estoque_baixo + (product.estoque <= 5 ? 1 : 0),
+    }),
+    { produtos: 0, unidades: 0, valor_estoque: 0, estoque_baixo: 0 },
+  );
+}
+
 function requestDemo(path, options) {
   const method = options.method || "GET";
   const url = new URL(path, window.location.origin);
@@ -77,9 +91,46 @@ function requestDemo(path, options) {
 
   if (url.pathname === "/api/produtos" && method === "GET") {
     const query = (url.searchParams.get("q") || "").trim().toLocaleLowerCase("pt-BR");
-    return readDemoProducts().filter((product) =>
+    const allProducts = readDemoProducts();
+    const sortColumns = {
+      nome: (product) => product.nome.toLocaleLowerCase("pt-BR"),
+      categoria: (product) => product.categoria.toLocaleLowerCase("pt-BR"),
+      preco: (product) => product.preco,
+      estoque: (product) => product.estoque,
+      createdAt: (product) => product.createdAt || "",
+      updatedAt: (product) => product.updatedAt || "",
+    };
+    const sortBy = url.searchParams.get("ordenar_por") || "nome";
+    const direction = url.searchParams.get("ordem") === "desc" ? -1 : 1;
+    const category = url.searchParams.get("categoria");
+    const minPrice = Number(url.searchParams.get("min_preco") ?? 0);
+    const maxPrice = Number(url.searchParams.get("max_preco") ?? Infinity);
+    const minStock = Number(url.searchParams.get("min_estoque") ?? 0);
+    const maxStock = Number(url.searchParams.get("max_estoque") ?? Infinity);
+    const filtered = allProducts.filter((product) =>
       product.nome.toLocaleLowerCase("pt-BR").includes(query),
+    ).filter((product) =>
+      (!category || product.categoria === category) &&
+      product.preco >= minPrice &&
+      product.preco <= maxPrice &&
+      product.estoque >= minStock &&
+      product.estoque <= maxStock,
     );
+    if (!sortColumns[sortBy]) throw new Error("Ordenação inválida.");
+    filtered.sort((a, b) => {
+      const first = sortColumns[sortBy](a);
+      const second = sortColumns[sortBy](b);
+      return (first < second ? -1 : first > second ? 1 : a.id - b.id) * direction;
+    });
+    const limit = Number(url.searchParams.get("limite") || 10);
+    const offset = Number(url.searchParams.get("deslocamento") || 0);
+    return {
+      items: filtered.slice(offset, offset + limit),
+      total: filtered.length,
+      limite: limit,
+      deslocamento: offset,
+      resumo: resumoDemo(allProducts),
+    };
   }
 
   let products = readDemoProducts();
@@ -99,6 +150,8 @@ function requestDemo(path, options) {
       id: Math.max(0, ...products.map((item) => item.id)) + 1,
       ...product,
       nome: name,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
     };
     products = [...products, created];
     localStorage.setItem(demoStorageKey, JSON.stringify(products));
@@ -110,6 +163,7 @@ function requestDemo(path, options) {
     const id = Number(match[1]);
     const index = products.findIndex((product) => product.id === id);
     if (index < 0) throw new Error("Produto não encontrado.");
+    if (method === "GET") return products[index];
     if (method === "DELETE") {
       products = products.filter((product) => product.id !== id);
       localStorage.setItem(demoStorageKey, JSON.stringify(products));
@@ -127,7 +181,13 @@ function requestDemo(path, options) {
       if (products.some((item) => item.id !== id && item.nome.toLocaleLowerCase("pt-BR") === name.toLocaleLowerCase("pt-BR"))) {
         throw new Error("Já existe um produto com esse nome.");
       }
-      products[index] = { ...product, id, nome: name };
+      products[index] = {
+        ...products[index],
+        ...product,
+        id,
+        nome: name,
+        updatedAt: new Date().toISOString(),
+      };
       localStorage.setItem(demoStorageKey, JSON.stringify(products));
       return products[index];
     }
@@ -147,7 +207,9 @@ async function request(path, options = {}) {
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail || "Não foi possível concluir a operação.");
+    throw new Error(
+      body.error?.message || body.detail || "Não foi possível concluir a operação.",
+    );
   }
   return response.status === 204 ? null : response.json();
 }
@@ -166,11 +228,21 @@ function App() {
   const [activeNav, setActiveNav] = useState(() =>
     window.location.hash === "#produtos" ? "products" : "overview",
   );
+  const requestId = useRef(0);
+  const pageSize = 10;
   const [products, setProducts] = useState([]);
+  const [productsTotal, setProductsTotal] = useState(0);
+  const [summary, setSummary] = useState({
+    produtos: 0,
+    unidades: 0,
+    valor_estoque: 0,
+    estoque_baixo: 0,
+  });
   const [categories, setCategories] = useState([]);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("Todas as categorias");
   const [sortAscending, setSortAscending] = useState(true);
+  const [page, setPage] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -191,20 +263,36 @@ function App() {
   }, []);
 
   const loadProducts = useCallback(async () => {
+    const currentRequestId = ++requestId.current;
+    const params = new URLSearchParams({
+      limite: String(pageSize),
+      deslocamento: String(page * pageSize),
+      ordenar_por: "nome",
+      ordem: sortAscending ? "asc" : "desc",
+    });
+    if (search.trim()) params.set("q", search.trim());
+    if (categoryFilter !== "Todas as categorias") {
+      params.set("categoria", categoryFilter);
+    }
+
     try {
       setError("");
-      const [items, groups] = await Promise.all([
-        request("/api/produtos"),
+      setLoading(true);
+      const [result, groups] = await Promise.all([
+        request(`/api/produtos?${params}`),
         request("/api/categorias"),
       ]);
-      setProducts(items);
+      if (currentRequestId !== requestId.current) return;
+      setProducts(result.items);
+      setProductsTotal(result.total);
+      setSummary(result.resumo);
       setCategories(groups);
     } catch (err) {
-      setError(err.message);
+      if (currentRequestId === requestId.current) setError(err.message);
     } finally {
-      setLoading(false);
+      if (currentRequestId === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [categoryFilter, page, search, sortAscending]);
 
   useEffect(() => {
     loadProducts();
@@ -216,28 +304,10 @@ function App() {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
-  const filteredProducts = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("pt-BR");
-    return products
-      .filter((product) => product.nome.toLocaleLowerCase("pt-BR").includes(query))
-      .filter(
-        (product) =>
-          categoryFilter === "Todas as categorias" ||
-          product.categoria === categoryFilter,
-      )
-      .sort((a, b) =>
-        sortAscending
-          ? a.nome.localeCompare(b.nome, "pt-BR")
-          : b.nome.localeCompare(a.nome, "pt-BR"),
-      );
-  }, [products, search, categoryFilter, sortAscending]);
-
-  const stockCount = products.reduce((sum, product) => sum + product.estoque, 0);
-  const totalValue = products.reduce(
-    (sum, product) => sum + product.preco * product.estoque,
-    0,
-  );
-  const lowStock = products.filter((product) => product.estoque <= 5).length;
+  const filteredProducts = products;
+  const pageCount = Math.max(1, Math.ceil(productsTotal / pageSize));
+  const firstProduct = productsTotal === 0 ? 0 : page * pageSize + 1;
+  const lastProduct = Math.min((page + 1) * pageSize, productsTotal);
 
   function openCreate() {
     setForm({ ...emptyForm, categoria: categories[0] || "" });
@@ -276,6 +346,9 @@ function App() {
           body: JSON.stringify(payload),
         });
         setNotice("Produto cadastrado com sucesso.");
+        setSearch(payload.nome);
+        setCategoryFilter("Todas as categorias");
+        setPage(0);
       }
       setModal(null);
       await loadProducts();
@@ -293,7 +366,8 @@ function App() {
     try {
       await request(`/api/produtos/${product.id}`, { method: "DELETE" });
       setNotice("Produto excluído.");
-      await loadProducts();
+      if (products.length === 1 && page > 0) setPage(page - 1);
+      else await loadProducts();
     } catch (err) {
       setError(err.message);
     }
@@ -339,7 +413,7 @@ function App() {
           </a>
           <a className={`nav-item ${activeNav === "products" ? "active" : ""}`} href="#produtos" onClick={() => setActiveNav("products")}>
             <Package size={18} /> <span>Produtos</span>
-            <span className="nav-count">{products.length}</span>
+            <span className="nav-count">{summary.produtos}</span>
           </a>
         </nav>
         <div className="sidebar-bottom">
@@ -370,7 +444,7 @@ function App() {
           <div className="page-heading">
             <div>
               <div className="eyebrow">{new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "long" }).format(new Date())}</div>
-              <h1>Produtos <span className="heading-count">{products.length}</span></h1>
+              <h1>Produtos <span className="heading-count">{summary.produtos}</span></h1>
               <p>Acompanhe e gerencie os produtos do seu estoque.</p>
             </div>
             <button className="primary-button" onClick={openCreate}>
@@ -381,23 +455,23 @@ function App() {
           <section className="stats-grid" id="visao-geral" aria-label="Resumo do estoque">
             <article className="stat-card">
               <div className="stat-top"><span>Total de produtos</span><span className="stat-icon icon-blue"><Package size={18} /></span></div>
-              <div className="stat-value">{products.length}</div>
+              <div className="stat-value">{summary.produtos}</div>
               <div className="stat-foot"><span className="trend neutral"><Boxes size={13} /> Catálogo ativo</span><span>itens cadastrados</span></div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span>Unidades em estoque</span><span className="stat-icon icon-green"><Boxes size={18} /></span></div>
-              <div className="stat-value">{stockCount.toLocaleString("pt-BR")}</div>
+              <div className="stat-value">{summary.unidades.toLocaleString("pt-BR")}</div>
               <div className="stat-foot"><span className="trend positive"><ArrowUp size={13} /> Disponíveis</span><span>unidades no total</span></div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span>Valor em estoque</span><span className="stat-icon icon-purple"><Sparkles size={18} /></span></div>
-              <div className="stat-value">{money.format(totalValue)}</div>
+              <div className="stat-value">{money.format(summary.valor_estoque)}</div>
               <div className="stat-foot"><span className="trend neutral">Valor estimado</span><span>preço × quantidade</span></div>
             </article>
             <article className="stat-card">
               <div className="stat-top"><span>Estoque baixo</span><span className="stat-icon icon-orange"><CircleAlert size={18} /></span></div>
-              <div className="stat-value">{lowStock}</div>
-              <div className="stat-foot"><span className={lowStock ? "trend warning" : "trend positive"}>{lowStock ? <ArrowDown size={13} /> : <Check size={13} />}{lowStock ? " Atenção necessária" : " Tudo certo"}</span><span>5 unidades ou menos</span></div>
+              <div className="stat-value">{summary.estoque_baixo}</div>
+              <div className="stat-foot"><span className={summary.estoque_baixo ? "trend warning" : "trend positive"}>{summary.estoque_baixo ? <ArrowDown size={13} /> : <Check size={13} />}{summary.estoque_baixo ? " Atenção necessária" : " Tudo certo"}</span><span>5 unidades ou menos</span></div>
             </article>
           </section>
 
@@ -409,17 +483,17 @@ function App() {
             <div className="toolbar">
               <label className="search-box">
                 <Search size={17} />
-                <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar produto pelo nome..." />
-                {search && <button className="clear-search" onClick={() => setSearch("")} aria-label="Limpar busca"><X size={15} /></button>}
+                <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} placeholder="Buscar produto pelo nome..." />
+                {search && <button className="clear-search" onClick={() => { setSearch(""); setPage(0); }} aria-label="Limpar busca"><X size={15} /></button>}
               </label>
               <label className="filter-select">
-                <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+                <select value={categoryFilter} onChange={(event) => { setCategoryFilter(event.target.value); setPage(0); }}>
                   <option>Todas as categorias</option>
                   {categories.map((category) => <option key={category}>{category}</option>)}
                 </select>
                 <ChevronDown size={15} />
               </label>
-              <span className="results-count">{filteredProducts.length} {filteredProducts.length === 1 ? "produto" : "produtos"}</span>
+              <span className="results-count">{productsTotal} {productsTotal === 1 ? "produto" : "produtos"}</span>
             </div>
 
             {error && <div className="error-banner"><CircleAlert size={17} /><span>{error}</span><button onClick={() => setError("")} aria-label="Fechar erro"><X size={16} /></button></div>}
@@ -434,7 +508,7 @@ function App() {
                   {loading ? (
                     <tr><td colSpan="6" className="empty-row"><LoaderCircle size={22} className="spin" />Carregando produtos...</td></tr>
                   ) : filteredProducts.length === 0 ? (
-                    <tr><td colSpan="6" className="empty-row"><Package size={24} /><strong>{products.length ? "Nenhum produto encontrado" : "Seu catálogo está vazio"}</strong><span>{products.length ? "Tente mudar a busca ou o filtro." : "Cadastre seu primeiro produto para começar."}</span>{!products.length && <button className="primary-button small" onClick={openCreate}><Plus size={16} /> Cadastrar produto</button>}</td></tr>
+                    <tr><td colSpan="6" className="empty-row"><Package size={24} /><strong>{summary.produtos ? "Nenhum produto encontrado" : "Seu catálogo está vazio"}</strong><span>{summary.produtos ? "Tente mudar a busca ou o filtro." : "Cadastre seu primeiro produto para começar."}</span>{!summary.produtos && <button className="primary-button small" onClick={openCreate}><Plus size={16} /> Cadastrar produto</button>}</td></tr>
                   ) : filteredProducts.map((product) => {
                     const isLow = product.estoque <= 5;
                     return <tr key={product.id}>
@@ -449,7 +523,14 @@ function App() {
                 </tbody>
               </table>
             </div>
-            <div className="table-footer"><span>Exibindo <strong>{filteredProducts.length}</strong> de <strong>{products.length}</strong> produtos</span><span>Dados atualizados agora</span></div>
+            <div className="table-footer">
+              <span>Exibindo <strong>{firstProduct}–{lastProduct}</strong> de <strong>{productsTotal}</strong> produtos</span>
+              <div className="pagination">
+                <button type="button" aria-label="Página anterior" disabled={page === 0} onClick={() => setPage((current) => Math.max(0, current - 1))}><ChevronLeft size={16} /></button>
+                <span>Página <strong>{page + 1}</strong> de <strong>{pageCount}</strong></span>
+                <button type="button" aria-label="Próxima página" disabled={page + 1 >= pageCount} onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}><ChevronRight size={16} /></button>
+              </div>
+            </div>
           </section>
           <footer className="page-footer"><span>© 2026 Norte Estoque</span><span>Feito para manter tudo em movimento <span className="footer-heart">♥</span></span></footer>
         </div>

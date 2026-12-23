@@ -131,6 +131,12 @@ td { padding: 0 14px; color: #535b67; font-size: 10px; white-space: nowrap; }
 .empty-row strong { color: #59616c; font-size: 12px; }.empty-row > span { font-size: 10px; }.empty-row .primary-button { margin-top: 9px; }
 .table-footer { height: 42px; display: flex; justify-content: space-between; align-items: center; padding: 0 21px; border-top: 1px solid #f0f1f3; color: #a0a5ae; font-size: 9px; }
 .table-footer strong { color: #69717e; font-weight: 600; }
+.pagination { display: flex; align-items: center; gap: 8px; }
+.pagination > span { color: #8d95a0; white-space: nowrap; }
+.pagination button { width: 26px; height: 26px; display: grid; place-items: center; border: 1px solid #e8eaee; border-radius: 5px; background: #fff; color: #69717d; }
+.pagination button:hover:not(:disabled) { color: #25835b; border-color: #b7d3c2; background: #f5f8f6; }
+.pagination button:disabled { opacity: .4; cursor: not-allowed; }
+.pagination strong { color: #4c5561; }
 .page-footer { display: flex; justify-content: space-between; padding: 20px 2px 0; color: #a4a9b1; font-size: 9px; }
 .footer-heart { color: #6bab83; }
 .error-banner { display: flex; align-items: center; gap: 8px; margin: 12px 21px 0; padding: 9px 11px; border: 1px solid #f2d5d3; border-radius: 5px; color: #a14842; background: #fff6f5; font-size: 11px; }
@@ -188,6 +194,10 @@ html[data-theme="dark"] .theme-toggle,
 html[data-theme="dark"] .outline-button { color: #c4cec7; background: #202922; border-color: #354239; }
 html[data-theme="dark"] .theme-toggle:hover,
 html[data-theme="dark"] .outline-button:hover { background: #29372e; }
+html[data-theme="dark"] .pagination button { color: #c4cec7; background: #202922; border-color: #354239; }
+html[data-theme="dark"] .pagination button:hover:not(:disabled) { color: #83d2a1; background: #29372e; }
+html[data-theme="dark"] .pagination > span,
+html[data-theme="dark"] .pagination strong { color: #c4cec7; }
 html[data-theme="dark"] .heading-count { color: #83d2a1; background: #20372a; }
 html[data-theme="dark"] .table-heading p,
 html[data-theme="dark"] .page-heading p,
